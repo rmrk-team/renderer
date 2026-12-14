@@ -832,7 +832,9 @@ impl ChainClient {
         {
             return Ok(provider);
         }
+        // The legacy ethers transport pulls in h2 0.3. Keep it on HTTP/1.1.
         let client = reqwest11::Client::builder()
+            .http1_only()
             .timeout(Duration::from_secs(self.config.rpc_timeout_seconds))
             .connect_timeout(Duration::from_secs(self.config.rpc_connect_timeout_seconds))
             .build()

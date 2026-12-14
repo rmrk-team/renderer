@@ -133,13 +133,12 @@ function buildApprovalConfig(env: EnvMap) {
     chainIdMap[id] = name.toLowerCase();
   }
 
-  const rpcEndpointsRaw = parseJsonEnv<Record<string, string[]>>(env, "RPC_ENDPOINTS");
-  const rpcEndpoints = normalizeChainMap(rpcEndpointsRaw);
+  // config.js is public. Do not copy a server RPC URL containing a provider key.
   const approvalRpcUrl =
-    rpcEndpoints[resolvedChain]?.[0] ||
+    env["LANDING_PUBLIC_RPC_URL"]?.trim() ||
     (resolvedChain === "base" ? "https://mainnet.base.org" : undefined);
   if (!approvalRpcUrl) {
-    throw new Error(`RPC endpoint missing for chain "${resolvedChain}".`);
+    throw new Error(`LANDING_PUBLIC_RPC_URL missing for chain "${resolvedChain}".`);
   }
 
   let approvalContractChainId: number | undefined;
@@ -188,6 +187,13 @@ export async function buildTemplate(templateName: string) {
   const distDir = join(DIST_ROOT, templateName);
   await rm(distDir, { recursive: true, force: true });
   await mkdir(distDir, { recursive: true });
+
+  const env = templateName === "approval" ? await loadEnv() : undefined;
+  if (env && env.REQUIRE_APPROVAL !== "true") {
+    // Replace any earlier paid bundle, including config.js, even on a rebuild.
+    await copyFile(join(templateDir, "free.html"), join(distDir, "index.html"));
+    return;
+  }
 
   const indexPath = join(templateDir, "index.html");
   if (!(await pathExists(indexPath))) {
@@ -238,8 +244,7 @@ export async function buildTemplate(templateName: string) {
     }
   }
 
-  if (templateName === "approval") {
-    const env = await loadEnv();
+  if (env) {
     const config = compactConfig(buildApprovalConfig(env));
     const configJs = `window.__APPROVAL_CONFIG__ = ${JSON.stringify(config, null, 2)};\n`;
     await writeFile(join(distDir, "config.js"), configJs, "utf8");

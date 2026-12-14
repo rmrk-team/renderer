@@ -491,7 +491,7 @@ impl Database {
           ON fresh_requests(last_refresh_at);
         INSERT OR IGNORE INTO warmup_state (id, paused) VALUES (1, 0);
         "#;
-        sqlx::query(schema).execute(&self.pool).await?;
+        sqlx::raw_sql(schema).execute(&self.pool).await?;
         let _ = sqlx::query("ALTER TABLE warmup_jobs ADD COLUMN widths TEXT")
             .execute(&self.pool)
             .await;
@@ -1379,20 +1379,16 @@ impl Database {
         collection_address: &str,
         search: Option<&str>,
     ) -> Result<Vec<TokenOverride>> {
-        let mut query = String::from(
+        let rows = sqlx::query(
             "SELECT chain, collection_address, token_id, enabled, override_dir, reason, updated_at_ms \
-             FROM token_overrides WHERE chain = ?1 AND collection_address = ?2",
-        );
-        if search.is_some() {
-            query.push_str(" AND token_id LIKE ?3");
-        }
-        query.push_str(" ORDER BY token_id ASC");
-        let mut stmt = sqlx::query(&query).bind(chain).bind(collection_address);
-        if let Some(search) = search {
-            let pattern = format!("%{}%", search);
-            stmt = stmt.bind(pattern);
-        }
-        let rows = stmt.fetch_all(&self.pool).await?;
+             FROM token_overrides WHERE chain = ?1 AND collection_address = ?2 \
+             AND (?3 IS NULL OR token_id LIKE ?3) ORDER BY token_id ASC",
+        )
+        .bind(chain)
+        .bind(collection_address)
+        .bind(search.map(|value| format!("%{value}%")))
+        .fetch_all(&self.pool)
+        .await?;
         Ok(rows
             .into_iter()
             .map(|row| TokenOverride {
